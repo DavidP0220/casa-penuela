@@ -378,7 +378,7 @@ nav a.on{background:var(--acc-soft);color:var(--acc);box-shadow:inset 0 0 0 1px 
 <div id="impresion"></div>
 <noscript><p style="padding:20px">Esta página necesita JavaScript activado para funcionar.</p></noscript>
 <script>
-/* Casa Peñuela — versión 4.0 — construida el 2026-11-01 */
+/* Casa Peñuela — versión 4.0 — construida el 2026-12-26 */
 /* ===========================================================================
    Casa Peñuela — datos de la versión PÚBLICA de la app (la que se publica en internet).
    Aquí NO hay ningún dato de David ni de los inquilinos: ni nombres, ni cédula, ni dirección, ni teléfonos, ni firma.
@@ -393,6 +393,9 @@ const PERSONAS_INICIALES = [];
 const CORRECCIONES_INICIALES = [
   { id: 'ingreso-luna-18-oct-2026', personaId: 'luna', ingresoAntes: '2026-10-20', ingresoNuevo: '2026-10-18' }
 ];
+
+// Borrados que David pidió desde el chat (26-dic-2026). Se aplican una sola vez y quedan en la papelera.
+const BORRADOS_PEDIDOS = [{ id: 'borrar-luna-26-dic-2026', personaId: 'luna' }];
 
 /* ===========================================================================
    Mi Casa — lógica pura (sin pantalla).
@@ -950,9 +953,29 @@ function limpiarDuplicadosSeguros(S, ahora) {
   }
   return unidos;
 }
+/* Borra a una persona dejando en la papelera su ficha, pagos, cobros y préstamos, para poder devolverla completa. */
+function retirarPersona(S, id, motivo, ahora) {
+  const p = S.personas.find(x => x.id === id); if (!p) return null;
+  const suyos = k => S[k].filter(x => x.personaId === id);
+  const extra = { pagos: suyos('pagos'), cargos: suyos('cargos'), prestamos: suyos('prestamos'),
+    facturas: S.facturas.filter(f => (f.personas || []).includes(id)).map(f => f.id), cosas: S.cosas.filter(c => c.responsableId === id).map(c => c.id) };
+  S.papelera.push({ id: nuevoId(), t: ahora || '', motivo: motivo || 'Borrada', unidoCon: '', persona: JSON.parse(JSON.stringify(p)), extra: JSON.parse(JSON.stringify(extra)) });
+  S.personas = S.personas.filter(x => x.id !== id);
+  ['pagos', 'cargos', 'prestamos'].forEach(k => { S[k] = S[k].filter(x => x.personaId !== id); });
+  S.facturas.forEach(f => { if (f.personas) f.personas = f.personas.filter(i => i !== id); });
+  S.cosas.forEach(c => { if (c.responsableId === id) c.responsableId = ''; });
+  S.cfg.semillaPersonas = 'v1';   // que las personas iniciales no vuelvan a aparecer solas
+  return p;
+}
 function restaurarDePapelera(S, id) {
   const i = S.papelera.findIndex(x => x.id === id); if (i < 0) return null;
   const p = S.papelera[i].persona; if (S.personas.some(x => x.id === p.id)) p.id = nuevoId();
+  const e = S.papelera[i].extra;
+  if (e) {
+    ['pagos', 'cargos', 'prestamos'].forEach(k => { (e[k] || []).forEach(x => { x.personaId = p.id; if (!S[k].some(y => y.id === x.id)) S[k].push(x); }); });
+    S.facturas.forEach(f => { if ((e.facturas || []).includes(f.id) && !(f.personas || []).includes(p.id)) (f.personas = f.personas || []).push(p.id); });
+    S.cosas.forEach(c => { if ((e.cosas || []).includes(c.id) && !c.responsableId) c.responsableId = p.id; });
+  }
   S.personas.push(p); S.papelera.splice(i, 1); return p;
 }
 
@@ -994,7 +1017,7 @@ function informeTexto(S, desde, hasta, hoy) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { normNombre, normTel, movimientosDe, encontrarDuplicados, pagosRepetidos, fusionarPersonas, limpiarDuplicadosSeguros, restaurarDePapelera, mesesEntre, gastosDelMes, totalGastosMes, cruceCuentas, rangoPorDefecto, informeTexto, dif, sumarDias, sumarMeses, diasDelMes, lunesDe, indiceSemana, esFecha, fCorta, fSinAnio, fLarga, fMes, pesos, fmtNum, enDias, plural, textoDuracion, textoMeses, numeroALetras, estadoVacio, normalizar, tiempoVivido, cicloActual, proximoHito, precioEn, redondear, periodosDe, cargosRenta, repartoFactura, cargosPersona, estadoCuenta, resumenPersona, etiquetaCredito, detalleCredito, custodia, participantesAseo, aseoSemana, semanaCompleta, rachaAseo, aseoHechosPorPersona, limiteAseo, resumenEvento, pendientes, agenda, totales, lineaTiempo };
+  module.exports = { normNombre, normTel, movimientosDe, encontrarDuplicados, pagosRepetidos, fusionarPersonas, limpiarDuplicadosSeguros, retirarPersona, restaurarDePapelera, mesesEntre, gastosDelMes, totalGastosMes, cruceCuentas, rangoPorDefecto, informeTexto, dif, sumarDias, sumarMeses, diasDelMes, lunesDe, indiceSemana, esFecha, fCorta, fSinAnio, fLarga, fMes, pesos, fmtNum, enDias, plural, textoDuracion, textoMeses, numeroALetras, estadoVacio, normalizar, tiempoVivido, cicloActual, proximoHito, precioEn, redondear, periodosDe, cargosRenta, repartoFactura, cargosPersona, estadoCuenta, resumenPersona, etiquetaCredito, detalleCredito, custodia, participantesAseo, aseoSemana, semanaCompleta, rachaAseo, aseoHechosPorPersona, limiteAseo, resumenEvento, pendientes, agenda, totales, lineaTiempo };
 }
 
 /* ===========================================================================
@@ -1250,6 +1273,7 @@ function vistaPersona(id) {
     <button class="btn" data-a="imprimirCuenta" data-id="${p.id}" data-m="1" type="button" title="Más angosto, para que se lea bien en el celular">PDF para WhatsApp</button>
     <button class="btn" data-a="editarPersona" data-id="${p.id}" type="button">Editar datos</button>
     ${p.salida ? '' : `<button class="btn" data-a="salida" data-id="${p.id}" type="button">Registrar salida</button>`}
+    <button class="btn peligro" data-a="borrarPersona" data-id="${p.id}" type="button">Borrar persona</button>
   </div>
   <div class="rejilla">
     <div class="card"><h3>Tiempo en la casa</h3>${p.ingresoProvisional ? '<p class="aviso-caja">La fecha de llegada es <b>provisional</b>. Cuando sepas el día exacto, cámbiala en «Editar datos» y desmarca la casilla.</p>' : ''}${tiempo}</div>
@@ -1352,7 +1376,13 @@ function dlgPersona(id) {
 }
 ACC.nuevaPersona = () => dlgPersona();
 ACC.editarPersona = d => dlgPersona(d.id);
-ACC.borrarPersona = d => { const p = persona(d.id); confirmar('Borrar a ' + esc(p.nombre), 'Se borran también sus pagos, cobros y préstamos. Si solo se fue de la casa, mejor usa «Registrar salida» para conservar el historial. ¿Borrar de verdad?', 'Sí, borrar todo', () => { mutar('Se borró a ' + p.nombre, () => { S.personas = S.personas.filter(x => x.id !== p.id); S.pagos = S.pagos.filter(x => x.personaId !== p.id); S.cargos = S.cargos.filter(x => x.personaId !== p.id); S.prestamos = S.prestamos.filter(x => x.personaId !== p.id); S.facturas.forEach(f => { f.personas = (f.personas || []).filter(i => i !== p.id); }); S.cosas.forEach(c => { if (c.responsableId === p.id) c.responsableId = ''; }); }); location.hash = '#/inicio'; }); };
+ACC.borrarPersona = d => { const p = persona(d.id); if (!p) return; confirmar('Borrar a ' + esc(p.nombre), 'Sale de la app con sus pagos, cobros y préstamos, y <b>su enlace deja de funcionar</b>. Queda guardada en la papelera (en Ajustes) por si la quieres devolver. Si solo se fue de la casa, mejor usa «Registrar salida».', 'Sí, borrar', () => { mutar('Se borró a ' + p.nombre, () => { retirarPersona(S, p.id, 'Borrada por ti', new Date().toISOString()); }); if (location.hash.indexOf('#/persona/') === 0) location.hash = '#/inicio'; }); };
+function ajustesPersonasHTML() {
+  const fila = (titulo, detalle, boton) => '<li><div class="cuerpo"><b>' + titulo + '</b><br><small>' + detalle + '</small></div>' + boton + '</li>';
+  return `<div class="card" style="margin-bottom:14px"><h2>Borrar personas</h2><p class="peq">Borra a quien quieras. No se pierde: queda en la papelera y la puedes devolver con sus pagos.</p>
+    ${S.personas.length ? '<ul class="lista">' + S.personas.map(p => fila(esc(p.nombre), esc([p.cuarto, 'llegó el ' + fCorta(p.ingreso)].filter(Boolean).join(' · ')), '<button class="btn chico peligro" data-a="borrarPersona" data-id="' + p.id + '" type="button">Borrar</button>')).join('') + '</ul>' : '<p class="vacio">No hay personas.</p>'}
+    ${S.papelera.length ? '<h3 class="mt">Papelera (' + S.papelera.length + ')</h3><ul class="lista">' + S.papelera.slice().reverse().map(x => fila(esc(x.persona.nombre), esc(x.motivo) + (x.unidoCon ? ' · unido con ' + esc(x.unidoCon) : '') + (x.t ? ' · ' + esc(fCorta(x.t.slice(0, 10))) : ''), '<button class="btn chico" data-a="restaurarPapelera" data-id="' + x.id + '" type="button">Restaurar</button>')).join('') + '</ul><button class="btn chico fantasma" data-a="vaciarPapelera" type="button">Vaciar la papelera</button>' : ''}</div>`;
+}
 ACC.salida = d => {
   const p = persona(d.id);
   dialogo({
@@ -1551,6 +1581,7 @@ function vistaAjustes() {
   const c = S.cfg, hoy = hoyReal();
   const dias = c.ultimoRespaldo ? dif(hoy, c.ultimoRespaldo) : null;
   return `<div class="hero"><div><h1>Ajustes</h1><div class="hoy">Datos de la casa, respaldo y registro de lo que se ha hecho</div></div></div>
+  ${ajustesPersonasHTML()}
   <div class="dos">
   <div class="card"><h2>Datos para los documentos</h2><p class="peq">Salen en los recibos, el estado de cuenta y el acuerdo, como en tus facturas de Electromandos. Lo que dejes vacío no se imprime.</p><form data-f="ajustes">
     <div class="dos-col">${F.txt('Nombre de la casa', 'casa', c.casa)}${F.txt('Tu nombre corto', 'dueno', c.dueno, { ph: 'David', h: 'Sale en el aseo y en los mensajes.' })}</div>
@@ -2269,7 +2300,7 @@ function dlgDuplicados() {
 }
 ACC.duplicados = () => dlgDuplicados();
 ACC.restaurarPapelera = d => { let nom = ''; mutar('Se restauró un inquilino de la papelera', () => { const p = restaurarDePapelera(S, d.id); nom = p ? p.nombre : ''; }); };
-ACC.vaciarPapelera = () => confirmar('Vaciar la papelera', 'Se borran para siempre ' + plural(S.papelera.length, 'ficha', 'fichas') + '. Sus pagos y cobros ya están en la ficha que se quedó.', 'Vaciar', () => mutar('Se vació la papelera', () => { S.papelera = []; }));
+ACC.vaciarPapelera = () => confirmar('Vaciar la papelera', 'Se borran para siempre ' + plural(S.papelera.length, 'ficha', 'fichas') + '. De las borradas se pierden también sus pagos y cobros.', 'Vaciar', () => mutar('Se vació la papelera', () => { S.papelera = []; }));
 
 /* =========================  AJUSTES: limpieza e informes  ========================= */
 function ajustesCuentasHTML() {
@@ -2277,7 +2308,7 @@ function ajustesCuentasHTML() {
   return `<div class="dos mt">
   <div class="card"><h2>Limpieza de datos</h2><p>Busca inquilinos que quedaron repetidos (mismo nombre, o mismo teléfono) y los une en uno solo: los pagos, cobros y cosas pasan a la ficha que dejes. Lo que se une queda en la papelera.</p>
     <div class="fila"><button class="btn primario" data-a="duplicados" type="button">Buscar inquilinos duplicados</button>${dup.length ? chip('ambar', plural(dup.length, 'grupo repetido', 'grupos repetidos')) : chip('verde', 'Sin duplicados')}</div>
-    ${S.papelera.length ? `<h3 class="mt">Papelera de inquilinos (${S.papelera.length})</h3><ul class="lista">${S.papelera.slice().reverse().map(x => `<li><div class="cuerpo"><b>${esc(x.persona.nombre)}</b><br><small>${esc(x.motivo)}${x.unidoCon ? ' · unido con ' + esc(x.unidoCon) : ''}${x.t ? ' · ' + esc(fCorta(x.t.slice(0, 10))) : ''}</small></div><button class="btn chico" data-a="restaurarPapelera" data-id="${x.id}" type="button">Restaurar</button></li>`).join('')}</ul><button class="btn chico fantasma" data-a="vaciarPapelera" type="button">Vaciar la papelera</button>` : ''}</div>
+  </div>
   <div class="card"><h2>Informes y envío</h2><form data-f="ajustesInforme">
     <p class="peq">Quién recibe el informe del cruce de cuentas. Hoy se manda gratis: la app abre WhatsApp o tu correo con el texto escrito y tú das «enviar».</p>
     <div class="dos-col">${F.txt('WhatsApp', 'informeWhatsApp', c.informeWhatsApp, { ph: '300 123 4567' })}${F.txt('Correo', 'informeCorreo', c.informeCorreo, { ph: 'nombre@correo.com' })}</div>
@@ -2616,6 +2647,7 @@ async function nubeConectar() {
       else { NUBE.conflicto = d.rev; nubeEstado('conflicto'); nubeResolver(); return; }
     }
     NUBE.ultima = Date.now(); nubeMetaGuardar(); nubeEstado('conectada'); nubeEscuchar(); nubeEscucharEntradas();
+    aplicarBorradosPedidos();
     await nubeSubir();
   } catch (e) {
     const c = nubeCodigo(e); nubeDiag({ ev: 'error', donde: 'conectar', codigo: c, msg: String((e && e.message) || e).slice(0, 300) });
@@ -2631,6 +2663,7 @@ async function nubeAdoptar(d) {
   S = nuevo; pilaDeshacer = []; NUBE.meta.rev = d.rev; NUBE.meta.hash = nubeHash(nubePartir().estado); nubeMetaGuardar();
   guardarLocal(); render();
   toast('Se actualizaron tus datos con lo último de la nube.');
+  setTimeout(aplicarBorradosPedidos, 0);
 }
 function nubeEscuchar() {
   if (NUBE.desuscribir) return;
@@ -2843,6 +2876,14 @@ async function nubePublicarVistas() {
     if (vivas[id]) continue;                                                        // la persona ya no está: su enlace deja de servir
     await deleteDoc(doc(NUBE.db, 'vistas', NUBE.meta.vistas[id].clave)); delete NUBE.meta.vistas[id]; nubeMetaGuardar();
   }
+  // Quien está en la papelera se queda sin enlace aunque este aparato nunca lo hubiera publicado.
+  const enUso = S.personas.map(p => p.claveVista), apagadas = NUBE.meta.apagadas || [];
+  NUBE.meta.apagadas = apagadas.filter(k => !enUso.includes(k));
+  for (const x of S.papelera) {
+    const k = x.persona && x.persona.claveVista;
+    if (!k || enUso.includes(k) || NUBE.meta.apagadas.includes(k)) continue;
+    await deleteDoc(doc(NUBE.db, 'vistas', k)); NUBE.meta.apagadas.push(k); nubeMetaGuardar();
+  }
 }
 
 /* ---------- pantallas: Ajustes y ficha de cada persona ---------- */
@@ -2941,6 +2982,16 @@ function crearPersonaInicial(d) {
   return Object.assign({ unidad: 'mes', ciclo: 'aniversario', diaPago: 5, momento: 'adelantado', primerMes: 'proporcional', salida: null, cuentaDesde: null, deposito: { acordado: 0, recibido: 0, devuelto: 0 }, lista: listaPorDefecto(false), acuerdo: null, notas: '' }, JSON.parse(JSON.stringify(d)));
 }
 
+/* Personas que David pidió borrar (datos_casa.js, BORRADOS_PEDIDOS): una sola vez, quedan en la papelera. */
+function aplicarBorradosPedidos() {
+  if (DEMO || typeof BORRADOS_PEDIDOS === 'undefined') return;
+  if (!Array.isArray(S.cfg.semillasAplicadas)) S.cfg.semillasAplicadas = [];
+  BORRADOS_PEDIDOS.forEach(x => {
+    const p = S.personas.find(q => q.id === x.personaId); if (!p || S.cfg.semillasAplicadas.includes(x.id)) return;
+    mutar('Se borró a ' + p.nombre + ' porque lo pediste (está en la papelera de Ajustes)', () => { S.cfg.semillasAplicadas.push(x.id); retirarPersona(S, x.personaId, 'La pediste borrar', new Date().toISOString()); });
+  });
+}
+
 (function iniciar() {
   let almacenado = null; try { almacenado = localStorage.getItem(KEY); } catch (e) { /* sin almacenamiento */ }
   S = (DEMO && !almacenado) ? crearDemo() : cargar();
@@ -2996,6 +3047,7 @@ function crearPersonaInicial(d) {
   guardar();
   render();
   if (avisoInicio) toast(avisoInicio.trim() + ' Nada se perdió: está en la papelera de Ajustes.');
+  if (typeof nubeIniciar !== 'function') aplicarBorradosPedidos();
   if (!DEMO && typeof nubeIniciar === 'function') nubeIniciar();   // la nube se conecta aparte: la app ya está lista y funciona sin ella
 })();
 
