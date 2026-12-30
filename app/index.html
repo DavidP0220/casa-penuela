@@ -378,7 +378,7 @@ nav a.on{background:var(--acc-soft);color:var(--acc);box-shadow:inset 0 0 0 1px 
 <div id="impresion"></div>
 <noscript><p style="padding:20px">Esta página necesita JavaScript activado para funcionar.</p></noscript>
 <script>
-/* Casa Peñuela — versión 4.0 — construida el 2026-12-26 */
+/* Casa Peñuela — versión 4.0 — construida el 2026-12-29 */
 /* ===========================================================================
    Casa Peñuela — datos de la versión PÚBLICA de la app (la que se publica en internet).
    Aquí NO hay ningún dato de David ni de los inquilinos: ni nombres, ni cédula, ni dirección, ni teléfonos, ni firma.
@@ -2649,6 +2649,7 @@ async function nubeConectar() {
     NUBE.ultima = Date.now(); nubeMetaGuardar(); nubeEstado('conectada'); nubeEscuchar(); nubeEscucharEntradas();
     aplicarBorradosPedidos();
     await nubeSubir();
+    aplicarAltaPendiente();
   } catch (e) {
     const c = nubeCodigo(e); nubeDiag({ ev: 'error', donde: 'conectar', codigo: c, msg: String((e && e.message) || e).slice(0, 300) });
     if (c === 'permission-denied') { nubeEstado('sinPermiso'); try { await NUBE.au.signOut(NUBE.auth); } catch (_) { /* nada */ } }
@@ -2992,6 +2993,41 @@ function aplicarBorradosPedidos() {
   });
 }
 
+/* Ingreso por enlace privado (#alta=...): los datos viajan solo en el enlace (la parte después de # no llega a ningún servidor ni se publica). Siempre pide confirmación. */
+const ALTA_KEY = KEY + '_alta';
+function guardarAltaDelEnlace() {
+  const m = /^#alta=([A-Za-z0-9_-]+)$/.exec(location.hash); if (!m) return false;
+  try { localStorage.setItem(ALTA_KEY, m[1]); } catch (e) { return false; }
+  history.replaceState(null, '', location.pathname + location.search);
+  return true;
+}
+function leerAlta() {
+  try {
+    const b = atob(localStorage.getItem(ALTA_KEY).replace(/-/g, '+').replace(/_/g, '/'));
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))));
+  } catch (e) { return null; }
+}
+function aplicarAltaPendiente() {
+  if (DEMO) return;
+  const a = leerAlta(); if (!a || !Array.isArray(a.personas)) return;
+  if (document.getElementById('dlg').open) { setTimeout(aplicarAltaPendiente, 3000); return; }
+  const soltar = () => localStorage.removeItem(ALTA_KEY);
+  const todas = S.personas.concat((S.papelera || []).map(x => x.persona).filter(Boolean));
+  const nuevas = a.personas.filter(x => x && x.id && x.nombre && esFecha(x.ingreso) && num(x.monto) > 0 && !todas.some(p => p.id === x.id || (x.documento && p.documento === x.documento)));
+  if (!nuevas.length) { soltar(); toast('Esas personas ya estaban registradas. No se agregó nada.'); return; }
+  dialogo({
+    titulo: 'Agregar ' + plural(nuevas.length, 'persona', 'personas'),
+    cuerpo: nuevas.map(x => '<p><b>' + esc(x.nombre) + '</b><br>Cédula ' + esc(soloDigitos(x.documento)) + ' · ' + esc(x.cuarto) + '<br>' + esc(pesos(num(x.monto))) + ' al mes · llega el ' + esc(fLarga(x.ingreso)) + '</p>').join(''),
+    guardar: 'Sí, agregar',
+    onOk: () => () => {
+      mutar('Se agregó a ' + nuevas.map(x => x.nombre).join(' y '), () => {
+        nuevas.forEach(x => S.personas.push(crearPersonaInicial({ id: String(x.id), nombre: String(x.nombre), telefono: '', documento: soloDigitos(x.documento), cuarto: String(x.cuarto || ''), ingreso: x.ingreso, precios: [{ desde: x.ingreso, monto: num(x.monto) }], lista: listaPorDefecto(false) })));
+      });
+      soltar(); location.hash = '#/inicio';
+    }
+  });
+}
+
 (function iniciar() {
   let almacenado = null; try { almacenado = localStorage.getItem(KEY); } catch (e) { /* sin almacenamiento */ }
   S = (DEMO && !almacenado) ? crearDemo() : cargar();
@@ -3044,10 +3080,12 @@ function aplicarBorradosPedidos() {
   }
   if (!S.sembrado) sembrarConvivencia(S);
   if (!DEMO) corregirTextosBase(S);
+  guardarAltaDelEnlace();
+  window.addEventListener('hashchange', () => { if (guardarAltaDelEnlace()) { render(); if (typeof nubeIniciar !== 'function' || NUBE.estado === 'conectada') aplicarAltaPendiente(); } });
   guardar();
   render();
   if (avisoInicio) toast(avisoInicio.trim() + ' Nada se perdió: está en la papelera de Ajustes.');
-  if (typeof nubeIniciar !== 'function') aplicarBorradosPedidos();
+  if (typeof nubeIniciar !== 'function') { aplicarBorradosPedidos(); aplicarAltaPendiente(); }
   if (!DEMO && typeof nubeIniciar === 'function') nubeIniciar();   // la nube se conecta aparte: la app ya está lista y funciona sin ella
 })();
 
