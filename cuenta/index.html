@@ -11,8 +11,8 @@
 <meta property="og:locale" content="es_CO">
 <meta property="og:title" content="Tu cuenta · Casa Peñuela">
 <meta property="og:description" content="Mira cuántos días llevas en la casa, lo que debes y tus pagos. Se actualiza sola.">
-<meta property="og:url" content="https://davidp0220.github.io/casa-penuela/cuenta/">
-<meta property="og:image" content="https://davidp0220.github.io/casa-penuela/img/tarjeta-cuenta.png">
+<meta property="og:url" content="https://casa-penuela.web.app/cuenta/">
+<meta property="og:image" content="https://casa-penuela.web.app/img/tarjeta-cuenta.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Tu cuenta de la casa">
@@ -412,10 +412,12 @@ function periodosDe(p, limite) {
   return out;
 }
 
+/* Cobros congelados: los periodos de arriendo que empiezan dentro de un rango congelado no se cobran. 'hasta' vacío = sigue congelado. */
+function congeladoEn(p, fecha) { return (p.congelado || []).some(c => fecha >= c.desde && (!c.hasta || fecha < c.hasta)); }
 function cargosRenta(p, cfg, limite) {
   const u = cfg.redondeo || 1; const out = [];
   for (const pe of periodosDe(p, limite)) {
-    const dias = dif(pe.fin, pe.ini); if (dias <= 0) continue;
+    const dias = dif(pe.fin, pe.ini); if (dias <= 0 || congeladoEn(p, pe.ini)) continue;
     const natural = dif(pe.nFin, pe.nIni);
     const precio = precioEn(p, pe.ini);
     let monto, parcial = false;
@@ -791,9 +793,29 @@ function limpiarDuplicadosSeguros(S, ahora) {
   }
   return unidos;
 }
+/* Borra a una persona dejando en la papelera su ficha, pagos, cobros y préstamos, para poder devolverla completa. */
+function retirarPersona(S, id, motivo, ahora) {
+  const p = S.personas.find(x => x.id === id); if (!p) return null;
+  const suyos = k => S[k].filter(x => x.personaId === id);
+  const extra = { pagos: suyos('pagos'), cargos: suyos('cargos'), prestamos: suyos('prestamos'),
+    facturas: S.facturas.filter(f => (f.personas || []).includes(id)).map(f => f.id), cosas: S.cosas.filter(c => c.responsableId === id).map(c => c.id) };
+  S.papelera.push({ id: nuevoId(), t: ahora || '', motivo: motivo || 'Borrada', unidoCon: '', persona: JSON.parse(JSON.stringify(p)), extra: JSON.parse(JSON.stringify(extra)) });
+  S.personas = S.personas.filter(x => x.id !== id);
+  ['pagos', 'cargos', 'prestamos'].forEach(k => { S[k] = S[k].filter(x => x.personaId !== id); });
+  S.facturas.forEach(f => { if (f.personas) f.personas = f.personas.filter(i => i !== id); });
+  S.cosas.forEach(c => { if (c.responsableId === id) c.responsableId = ''; });
+  S.cfg.semillaPersonas = 'v1';   // que las personas iniciales no vuelvan a aparecer solas
+  return p;
+}
 function restaurarDePapelera(S, id) {
   const i = S.papelera.findIndex(x => x.id === id); if (i < 0) return null;
   const p = S.papelera[i].persona; if (S.personas.some(x => x.id === p.id)) p.id = nuevoId();
+  const e = S.papelera[i].extra;
+  if (e) {
+    ['pagos', 'cargos', 'prestamos'].forEach(k => { (e[k] || []).forEach(x => { x.personaId = p.id; if (!S[k].some(y => y.id === x.id)) S[k].push(x); }); });
+    S.facturas.forEach(f => { if ((e.facturas || []).includes(f.id) && !(f.personas || []).includes(p.id)) (f.personas = f.personas || []).push(p.id); });
+    S.cosas.forEach(c => { if ((e.cosas || []).includes(c.id) && !c.responsableId) c.responsableId = p.id; });
+  }
   S.personas.push(p); S.papelera.splice(i, 1); return p;
 }
 
@@ -835,7 +857,7 @@ function informeTexto(S, desde, hasta, hoy) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { normNombre, normTel, movimientosDe, encontrarDuplicados, pagosRepetidos, fusionarPersonas, limpiarDuplicadosSeguros, restaurarDePapelera, mesesEntre, gastosDelMes, totalGastosMes, cruceCuentas, rangoPorDefecto, informeTexto, dif, sumarDias, sumarMeses, diasDelMes, lunesDe, indiceSemana, esFecha, fCorta, fSinAnio, fLarga, fMes, pesos, fmtNum, enDias, plural, textoDuracion, textoMeses, numeroALetras, estadoVacio, normalizar, tiempoVivido, cicloActual, proximoHito, precioEn, redondear, periodosDe, cargosRenta, repartoFactura, cargosPersona, estadoCuenta, resumenPersona, etiquetaCredito, detalleCredito, custodia, participantesAseo, aseoSemana, semanaCompleta, rachaAseo, aseoHechosPorPersona, limiteAseo, resumenEvento, pendientes, agenda, totales, lineaTiempo };
+  module.exports = { normNombre, normTel, movimientosDe, encontrarDuplicados, pagosRepetidos, fusionarPersonas, limpiarDuplicadosSeguros, retirarPersona, restaurarDePapelera, mesesEntre, gastosDelMes, totalGastosMes, cruceCuentas, rangoPorDefecto, informeTexto, dif, sumarDias, sumarMeses, diasDelMes, lunesDe, indiceSemana, esFecha, fCorta, fSinAnio, fLarga, fMes, pesos, fmtNum, enDias, plural, textoDuracion, textoMeses, numeroALetras, estadoVacio, normalizar, tiempoVivido, cicloActual, proximoHito, precioEn, redondear, periodosDe, cargosRenta, repartoFactura, cargosPersona, estadoCuenta, resumenPersona, etiquetaCredito, detalleCredito, custodia, participantesAseo, aseoSemana, semanaCompleta, rachaAseo, aseoHechosPorPersona, limiteAseo, resumenEvento, pendientes, agenda, totales, lineaTiempo };
 }
 
 /* ===========================================================================
@@ -987,7 +1009,7 @@ function vistaPayload(S0, p, ahoraISO) {
   const cargos = cargosPersona(S0, p, '0000-01-01').filter(x => x.origen !== 'regla').map(x => ({ id: x.id, fecha: x.fecha, concepto: x.concepto, monto: x.monto }));
   const pagos = S0.pagos.filter(x => x.personaId === p.id).map(x => ({ id: x.id, fecha: x.fecha, monto: x.monto, tipo: x.tipo, metodo: x.metodo || '', nota: x.nota || '', numero: x.numero || 0 }));
   const persona = {};
-  ['id', 'nombre', 'cuarto', 'ingreso', 'salida', 'unidad', 'ciclo', 'diaPago', 'momento', 'primerMes', 'cuentaDesde'].forEach(k => { persona[k] = p[k] === undefined ? null : p[k]; });
+  ['id', 'nombre', 'cuarto', 'ingreso', 'salida', 'unidad', 'ciclo', 'diaPago', 'momento', 'primerMes', 'cuentaDesde', 'congelado'].forEach(k => { persona[k] = p[k] === undefined ? null : p[k]; });
   persona.precios = (p.precios || []).map(x => ({ desde: x.desde, monto: x.monto }));
   return {
     v: VISTA_V, generado: ahoraISO, acuerdoVersion: S0.acuerdoVersion || 1,
