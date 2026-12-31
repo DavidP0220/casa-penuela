@@ -378,7 +378,7 @@ nav a.on{background:var(--acc-soft);color:var(--acc);box-shadow:inset 0 0 0 1px 
 <div id="impresion"></div>
 <noscript><p style="padding:20px">Esta página necesita JavaScript activado para funcionar.</p></noscript>
 <script>
-/* Casa Peñuela — versión 4.0 — construida el 2026-12-29 */
+/* Casa Peñuela — versión 4.0 — construida el 2026-12-31 */
 /* ===========================================================================
    Casa Peñuela — datos de la versión PÚBLICA de la app (la que se publica en internet).
    Aquí NO hay ningún dato de David ni de los inquilinos: ni nombres, ni cédula, ni dirección, ni teléfonos, ni firma.
@@ -574,10 +574,12 @@ function periodosDe(p, limite) {
   return out;
 }
 
+/* Cobros congelados: los periodos de arriendo que empiezan dentro de un rango congelado no se cobran. 'hasta' vacío = sigue congelado. */
+function congeladoEn(p, fecha) { return (p.congelado || []).some(c => fecha >= c.desde && (!c.hasta || fecha < c.hasta)); }
 function cargosRenta(p, cfg, limite) {
   const u = cfg.redondeo || 1; const out = [];
   for (const pe of periodosDe(p, limite)) {
-    const dias = dif(pe.fin, pe.ini); if (dias <= 0) continue;
+    const dias = dif(pe.fin, pe.ini); if (dias <= 0 || congeladoEn(p, pe.ini)) continue;
     const natural = dif(pe.nFin, pe.nIni);
     const precio = precioEn(p, pe.ini);
     let monto, parcial = false;
@@ -1207,7 +1209,7 @@ function tarjetaPersona(r) {
   if (p.ingresoProvisional) sub += ' (fecha provisional)';
   const precio = pesos(precioEn(p, t.estado === 'porLlegar' ? p.ingreso : hoy)) + (p.unidad === 'dia' ? ' / día' : ' / mes');
   let prox = '—';
-  if (t.estado !== 'salio') { if (c.deuda > 0) prox = 'Ya toca'; else if (c.proximo) prox = fSinAnio(c.proximo.fecha) + ' · ' + enDias(dif(c.proximo.fecha, hoy)); }
+  if (t.estado !== 'salio') { if (congeladoEn(p, hoy)) prox = 'Congelado'; if (c.deuda > 0) prox = 'Ya toca'; else if (c.proximo) prox = fSinAnio(c.proximo.fecha) + ' · ' + enDias(dif(c.proximo.fecha, hoy)); }
   let saldo = '<span class="pos">Al día</span>';
   if (t.estado === 'porLlegar') saldo = c.proximo ? 'Primer cobro ' + pesos(c.proximo.monto) : '—';
   else if (c.deuda > 0) saldo = '<span class="neg">Debe ' + pesos(c.deuda) + '</span>';
@@ -1223,7 +1225,7 @@ function tarjetaPersona(r) {
 /* "Lleva 9 de 31 días de este periodo · faltan 23 para pagar" con su barra de avance */
 function cicloHTML(p, c, hoy) {
   const cy = cicloActual(p, hoy); if (!cy) return '';
-  const pago = c.deuda > 0 ? '<b class="neg">Ya toca pagar</b>' : (c.proximo ? 'Faltan <b>' + dif(c.proximo.fecha, hoy) + '</b> ' + (dif(c.proximo.fecha, hoy) === 1 ? 'día' : 'días') + ' para pagar' : 'Pago al día');
+  const pago = c.deuda > 0 ? '<b class="neg">Ya toca pagar</b>' : (congeladoEn(p, hoy) ? 'Cobros congelados' : c.proximo ? 'Faltan <b>' + dif(c.proximo.fecha, hoy) + '</b> ' + (dif(c.proximo.fecha, hoy) === 1 ? 'día' : 'días') + ' para pagar' : 'Pago al día');
   return '<div class="ciclo"><div class="etq">' + (cy.calendario ? 'Este mes' : 'Periodo actual') + ' · ' + esc(fSinAnio(cy.ini)) + ' → ' + esc(fSinAnio(sumarDias(cy.fin, -1))) + '</div><div class="barra"><i style="width:' + cy.pct + '%"></i></div><div class="l"><span>Lleva <b>' + cy.dia + '</b> de ' + cy.total + ' días</span><span>' + pago + '</span></div></div>';
 }
 function htmlLinea(lt) {
@@ -1273,11 +1275,12 @@ function vistaPersona(id) {
     <button class="btn" data-a="imprimirCuenta" data-id="${p.id}" data-m="1" type="button" title="Más angosto, para que se lea bien en el celular">PDF para WhatsApp</button>
     <button class="btn" data-a="editarPersona" data-id="${p.id}" type="button">Editar datos</button>
     ${p.salida ? '' : `<button class="btn" data-a="salida" data-id="${p.id}" type="button">Registrar salida</button>`}
+    <button class="btn" data-a="congelar" data-id="${p.id}" type="button">${congeladoEn(p, hoy) ? 'Descongelar cobros' : 'Congelar cobros'}</button>
     <button class="btn peligro" data-a="borrarPersona" data-id="${p.id}" type="button">Borrar persona</button>
   </div>
   <div class="rejilla">
     <div class="card"><h3>Tiempo en la casa</h3>${p.ingresoProvisional ? '<p class="aviso-caja">La fecha de llegada es <b>provisional</b>. Cuando sepas el día exacto, cámbiala en «Editar datos» y desmarca la casilla.</p>' : ''}${tiempo}</div>
-    <div class="card"><h3>Cuenta</h3>${cuenta}${proxTxt}<p class="desde mt2">${esc(reglaTexto(p))}</p>${p.cuentaDesde ? `<p class="desde">La cuenta se lleva desde el ${esc(fCorta(p.cuentaDesde))}; lo anterior se dio por pagado.</p>` : ''}</div>
+    <div class="card"><h3>Cuenta</h3>${cuenta}${proxTxt}<p class="desde mt2">${esc(reglaTexto(p))}</p>${congeladoEn(p, hoy) ? '<p class="aviso-caja">Cobros de arriendo <b>congelados</b> desde el ' + esc(fCorta(p.congelado[p.congelado.length - 1].desde)) + '. No se le suman meses nuevos.</p>' : ''}${p.cuentaDesde ? `<p class="desde">La cuenta se lleva desde el ${esc(fCorta(p.cuentaDesde))}; lo anterior se dio por pagado.</p>` : ''}</div>
     <div class="card"><h3>Depósito</h3>
       <p>Acordado: <b>${esc(pesos(dep.acordado || 0))}</b><br>Recibido: <b>${esc(pesos(dep.recibido || 0))}</b>${dep.devuelto ? '<br>Devuelto: <b>' + esc(pesos(dep.devuelto)) + '</b>' : ''}</p>
       <p>En custodia: <b class="${cus > 0 ? 'pos' : ''}">${esc(pesos(cus))}</b></p>
@@ -1383,6 +1386,16 @@ function ajustesPersonasHTML() {
     ${S.personas.length ? '<ul class="lista">' + S.personas.map(p => fila(esc(p.nombre), esc([p.cuarto, 'llegó el ' + fCorta(p.ingreso)].filter(Boolean).join(' · ')), '<button class="btn chico peligro" data-a="borrarPersona" data-id="' + p.id + '" type="button">Borrar</button>')).join('') + '</ul>' : '<p class="vacio">No hay personas.</p>'}
     ${S.papelera.length ? '<h3 class="mt">Papelera (' + S.papelera.length + ')</h3><ul class="lista">' + S.papelera.slice().reverse().map(x => fila(esc(x.persona.nombre), esc(x.motivo) + (x.unidoCon ? ' · unido con ' + esc(x.unidoCon) : '') + (x.t ? ' · ' + esc(fCorta(x.t.slice(0, 10))) : ''), '<button class="btn chico" data-a="restaurarPapelera" data-id="' + x.id + '" type="button">Restaurar</button>')).join('') + '</ul><button class="btn chico fantasma" data-a="vaciarPapelera" type="button">Vaciar la papelera</button>' : ''}</div>`;
 }
+ACC.congelar = d => {
+  const p = persona(d.id), hoy = HOY(), ya = congeladoEn(p, hoy);
+  confirmar((ya ? 'Descongelar' : 'Congelar') + ' los cobros de ' + esc(p.nombre),
+    ya ? 'Vuelve a cobrarse el arriendo en los periodos que empiecen desde hoy. Lo que estuvo congelado no se cobra.' : 'Desde hoy no se le suman más meses de arriendo, hasta que lo descongeles. Lo que ya debe o ya pagó no cambia.',
+    ya ? 'Descongelar' : 'Congelar',
+    () => mutar((ya ? 'Se descongelaron' : 'Se congelaron') + ' los cobros de ' + p.nombre, () => {
+      const q = persona(p.id); if (!q.congelado) q.congelado = [];
+      if (ya) q.congelado.forEach(c => { if (!c.hasta) c.hasta = hoy; }); else q.congelado.push({ desde: hoy, hasta: '' });
+    }));
+};
 ACC.salida = d => {
   const p = persona(d.id);
   dialogo({
@@ -2340,7 +2353,7 @@ function vistaPayload(S0, p, ahoraISO) {
   const cargos = cargosPersona(S0, p, '0000-01-01').filter(x => x.origen !== 'regla').map(x => ({ id: x.id, fecha: x.fecha, concepto: x.concepto, monto: x.monto }));
   const pagos = S0.pagos.filter(x => x.personaId === p.id).map(x => ({ id: x.id, fecha: x.fecha, monto: x.monto, tipo: x.tipo, metodo: x.metodo || '', nota: x.nota || '', numero: x.numero || 0 }));
   const persona = {};
-  ['id', 'nombre', 'cuarto', 'ingreso', 'salida', 'unidad', 'ciclo', 'diaPago', 'momento', 'primerMes', 'cuentaDesde'].forEach(k => { persona[k] = p[k] === undefined ? null : p[k]; });
+  ['id', 'nombre', 'cuarto', 'ingreso', 'salida', 'unidad', 'ciclo', 'diaPago', 'momento', 'primerMes', 'cuentaDesde', 'congelado'].forEach(k => { persona[k] = p[k] === undefined ? null : p[k]; });
   persona.precios = (p.precios || []).map(x => ({ desde: x.desde, monto: x.monto }));
   return {
     v: VISTA_V, generado: ahoraISO, acuerdoVersion: S0.acuerdoVersion || 1,
@@ -2486,8 +2499,8 @@ const FIREBASE_CONFIG = {
   messagingSenderId: '110686752473',
   appId: '1:110686752473:web:d41de387f4775a988fb8c8'
 };
-/* Dirección pública del sitio (GitHub Pages): de aquí salen los enlaces que se mandan a los inquilinos. */
-const SITIO_PUBLICO = 'https://davidp0220.github.io/casa-penuela/';
+/* Dirección pública del sitio (Firebase Hosting): de aquí salen los enlaces que se mandan a los inquilinos. */
+const SITIO_PUBLICO = 'https://casa-penuela.web.app/';
 
 /* ===========================================================================
    Casa Peñuela — nube: la misma información de la app queda guardada en Firestore (Firebase, plan gratis) y se publica la cuenta de cada inquilino.
